@@ -1,0 +1,9 @@
+# steghide çalıştırma ortamı (Kali'ye dosya taşımadan, izole bir Linux konteyneri).
+# steghide resmî Debian deposundan kurulur; Windows'a hiçbir şey yüklenmez.
+#
+#   docker build -t stegoguard-steghide -f lab/Dockerfile.steghide lab
+#   docker run --rm -v "%CD%:/work" -w /work stegoguard-steghide bash lab/embed_steghide.sh
+FROM debian:bookworm-slim
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends steghide \
+ && rm -rf /var/lib/apt/lists/*
