@@ -1,0 +1,7 @@
+# Linux konteynerinde çalışan dosyalar her işletim sisteminde LF satır sonuyla kalmalı
+# (CRLF'li bir bash betiği Docker/Kali'de "$'\r': command not found" hatası verir)
+*.sh            text eol=lf
+Dockerfile*     text eol=lf
+
+# Eğitilmiş modeller ikili dosyadır
+*.npz           binary
