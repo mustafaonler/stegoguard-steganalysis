@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# Veri setleri (1+ GB; BOSSbase ve lisanslı Wikimedia fotoğrafları – betiklerle yeniden üretilir)
+datasets/
+
+# Analiz çıktıları (yeniden üretilebilir)
+reports/
+
+# Kişisel test örnekleri (gizli veri dosyası ve üçüncü taraf görseller)
+veriler/
+
+# Sistem dosyaları
+.DS_Store
+Thumbs.db
