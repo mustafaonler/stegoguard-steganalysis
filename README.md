@@ -80,6 +80,17 @@ Yük oranı "bpnzac" (sıfır-dışı AC katsayısı başına bit) ile ölçül�
 `models/steghide_diverse.npz` artık `blind` komutunun varsayılan modelidir;
 `models/universal_diverse.npz` dört algoritmayı birden hedefler (ort. yanlış alarm %9).
 
+### Deney: kartezyen kalibrasyon (olumsuz sonuç)
+
+`stegoguard/features.py` içindeki `cc1368` özellik seti, gözlenen Markov özelliklerine
+kalibre edilmiş (4×4 piksel kırpılıp yeniden kuantize edilmiş) görüntünün özelliklerini ve
+DCT histogramlarını ekler (`lab/build_diverse_features.py --features cc1368`,
+`lab/train_calibrated.py`). İlk bakışta tespit oranı arttı, ancak modeller **aynı yanlış
+alarm seviyesinde (%5)** karşılaştırıldığında steghide/±1/JSteg tespitinde kazanç yoktur;
+yalnızca F5 (0,20 bit/katsayı) %20 → %35 iyileşir ve çift sıkıştırma yanlış alarmı
+değişmez (kalibrasyon tek sıkıştırma varsayar). Varsayılan model bu yüzden değişmedi;
+`models/universal_cc.npz` isteğe bağlı olarak kullanılabilir.
+
 ## Evrensellik deneyleri (deneysel)
 
 `lab/simulators.py` JSteg, ±1 gömme ve F5'i (matris kodlamalı, mesaj geri okuma testiyle
