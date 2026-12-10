@@ -60,6 +60,7 @@ class EnsembleFLD:
     subspace: int = 200
     reg: float = 1e-3
     seed: int = 0
+    feature_set: str = "markov648"   # hangi özellik setiyle eğitildi (features.FEATURE_SETS)
     mean: np.ndarray | None = None
     std: np.ndarray | None = None
     learners: list = field(default_factory=list)   # (özellik indeksleri, FLD)
@@ -95,7 +96,7 @@ class EnsembleFLD:
     def save(self, path: str | Path) -> None:
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         np.savez_compressed(
-            path, mean=self.mean, std=self.std,
+            path, mean=self.mean, std=self.std, feature_set=np.array(self.feature_set),
             feats=np.array([f for f, _ in self.learners]),
             w=np.array([m.w for _, m in self.learners]),
             b=np.array([m.b for _, m in self.learners]))
@@ -105,6 +106,7 @@ class EnsembleFLD:
         z = np.load(path)
         e = cls(n_learners=len(z["b"]), subspace=z["feats"].shape[1])
         e.mean, e.std = z["mean"], z["std"]
+        e.feature_set = str(z["feature_set"]) if "feature_set" in z.files else "markov648"
         e.learners = [(f, FLD(w=w, b=float(b))) for f, w, b in zip(z["feats"], z["w"], z["b"])]
         return e
 

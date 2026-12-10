@@ -18,6 +18,16 @@ küçüktür; model bu küçük kaymayı yüzlerce örnekten öğrenir.
   • Blok içi    : aynı 8x8 bloktaki komşu frekanslar
   • Bloklar arası: komşu bloklardaki AYNI frekans (u,v)
 Dosya boyutu, meta veri vb. hiçbir bilgi kullanılmaz: yalnızca katsayı ilişkileri.
+
+Kartezyen kalibrasyon (Kodovský & Fridrich, 2009) – "cc" özellik seti
+--------------------------------------------------------------------
+Görsel çözülür, 4x4 piksel kırpılır ve aynı kuantizasyon tablosuyla yeniden DCT'lenir.
+Kırpma 8x8 ızgarayı kaydırdığı için gömmenin izi kaybolur; elde edilen katsayılar
+"bu görselin temiz hali nasıl olurdu?" sorusunun tahminidir. Model hem gözlenen hem de
+kalibre edilmiş özellikleri birlikte görür ve aradaki farkı öğrenir. Böylece görselin
+içeriği ve sıkıştırma geçmişi (ör. çift sıkıştırma) büyük ölçüde etkisizleşir.
+Ayrıca histogram özellikleri eklenir: F5 katsayıları sıfıra düşürdüğü için (büzülme)
+0 ve ±1 değerlerinin oranı değişir; Markov geçişleri bunu tek başına iyi yakalayamaz.
 """
 from __future__ import annotations
 
@@ -25,7 +35,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .jpeg_parser import parse_jpeg
+from .jpeg_parser import coeffs_to_spatial, parse_jpeg, spatial_to_coeffs
 
 T = 4                       # fark eşiği
 K = 2 * T + 1               # 9 olası fark değeri
@@ -83,3 +93,46 @@ def extract_file(path: str | Path) -> np.ndarray:
     """Bir JPEG dosyasının özellik vektörü (yalnızca luminans / Y bileşeni)."""
     jd = parse_jpeg(Path(path).read_bytes())
     return markov_features(jd.components[0].coeffs)
+
+
+# --------------------------------------------------------------------------- "cc" özellik seti
+HIST_MODES = [(0, 1), (1, 0), (1, 1), (0, 2), (2, 0)]   # düşük frekanslı AC modları
+
+
+def histogram_features(coeffs: np.ndarray) -> np.ndarray:
+    """Global AC histogramı (-5..5) + 5 düşük frekans modunun histogramı (-2..2) = 36."""
+    ac = coeffs.reshape(-1, 64)[:, 1:].ravel()
+    glob = np.array([(ac == k).sum() for k in range(-5, 6)]) / max(ac.size, 1)
+    modes = []
+    for u, v in HIST_MODES:
+        m = coeffs[..., u, v].ravel()
+        modes.append(np.array([(m == k).sum() for k in range(-2, 3)]) / max(m.size, 1))
+    return np.concatenate([glob, *modes])
+
+
+def calibrate(coeffs: np.ndarray, quant: np.ndarray) -> np.ndarray:
+    """Kapak (cover) tahmini: çöz → 4x4 piksel kırp → aynı tabloyla yeniden kuantize et."""
+    plane = np.clip(np.round(coeffs_to_spatial(coeffs, quant)), 0, 255)
+    return spatial_to_coeffs(plane[4:, 4:], quant)
+
+
+def calibrated_features(coeffs: np.ndarray, quant: np.ndarray) -> np.ndarray:
+    """[Markov(gözlenen), Markov(kalibre), histogram(gözlenen), histogram(kalibre)] = 1368."""
+    cal = calibrate(coeffs, quant)
+    return np.concatenate([markov_features(coeffs), markov_features(cal),
+                           histogram_features(coeffs), histogram_features(cal)])
+
+
+N_FEATURES_CC = 2 * N_FEATURES + 2 * (11 + 5 * len(HIST_MODES))   # 1368
+
+# Özellik setleri: model dosyası hangi seti kullandığını kaydeder
+FEATURE_SETS = {
+    "markov648": lambda c, q: markov_features(c),
+    "cc1368": calibrated_features,
+}
+
+
+def extract(path: str | Path, feature_set: str = "markov648") -> np.ndarray:
+    """Bir JPEG dosyasının seçilen özellik setindeki vektörü (luminans / Y bileşeni)."""
+    y = parse_jpeg(Path(path).read_bytes()).components[0]
+    return FEATURE_SETS[feature_set](y.coeffs, y.quant)

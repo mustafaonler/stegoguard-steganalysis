@@ -15,7 +15,8 @@ from stegoguard import stats  # noqa: E402
 from stegoguard.baseline import dct_diff, pixel_diff  # noqa: E402
 from stegoguard.blind import calibration, dct_tests, pixel_tests  # noqa: E402
 from stegoguard.classifier import EnsembleFLD, evaluate  # noqa: E402
-from stegoguard.features import N_FEATURES, markov_features  # noqa: E402
+from stegoguard.features import (N_FEATURES, N_FEATURES_CC, calibrate,  # noqa: E402
+                                 calibrated_features, markov_features)
 from stegoguard.jpeg_parser import coeffs_to_spatial, parse_jpeg  # noqa: E402
 
 
@@ -137,6 +138,25 @@ class TestFeaturesAndClassifier(unittest.TestCase):
         m = noisy != 0
         noisy[m] += np.random.default_rng(0).choice([-1, 1], m.sum())
         self.assertGreater(np.abs(markov_features(noisy) - f).sum(), 0.1)
+
+    def test_calibrated_features(self):
+        ok, buf = cv2.imencode(".jpg", natural_like(128, 128)[..., 0], [cv2.IMWRITE_JPEG_QUALITY, 75])
+        y = parse_jpeg(buf.tobytes()).components[0]
+        f = calibrated_features(y.coeffs, y.quant)
+        self.assertEqual(f.shape, (N_FEATURES_CC,))
+        self.assertTrue(np.isfinite(f).all())
+        # Kalibre edilmiş katsayılar orijinale yakın ama ızgara kaydığı için birebir aynı değil
+        cal = calibrate(y.coeffs, y.quant)
+        self.assertEqual(cal.shape[2:], (8, 8))
+        self.assertLess(abs((cal == 0).mean() - (y.coeffs == 0).mean()), 0.05)
+
+    def test_model_remembers_feature_set(self):
+        rng = np.random.default_rng(1)
+        X, y = rng.normal(size=(60, 12)), np.repeat([0, 1], 30)
+        e = EnsembleFLD(n_learners=5, subspace=6, feature_set="cc1368").fit(X, y)
+        with tempfile.TemporaryDirectory() as d:
+            e.save(Path(d) / "m.npz")
+            self.assertEqual(EnsembleFLD.load(Path(d) / "m.npz").feature_set, "cc1368")
 
     def test_ensemble_learns_and_roundtrips(self):
         rng = np.random.default_rng(0)

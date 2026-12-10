@@ -31,7 +31,7 @@ import numpy as np
 
 from . import io_utils, stats, viz
 from .classifier import EnsembleFLD
-from .features import markov_features
+from .features import FEATURE_SETS
 from .jpeg_parser import JpegData, coeffs_to_spatial, parse_jpeg, spatial_to_coeffs
 
 # Eşikler (literatürdeki tipik değerler; kendi temiz görüntü korpusunuzla ayarlayın)
@@ -264,7 +264,9 @@ def ml_tests(jd: JpegData, model_path: Path | None) -> tuple[dict, list]:
     key = str(model_path)
     if key not in _models:
         _models[key] = EnsembleFLD.load(model_path)
-    vote = float(_models[key].votes(markov_features(jd.components[0].coeffs))[0])
+    model = _models[key]
+    y = jd.components[0]
+    vote = float(model.votes(FEATURE_SETS[model.feature_set](y.coeffs, y.quant))[0])
 
     # Kaynak uyuşmazlığı: görsel, modelin eğitildiği görsellere ne kadar benziyor?
     quality = estimate_quality(jd.components[0].quant)
