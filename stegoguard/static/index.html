@@ -28,8 +28,8 @@
                  border-radius: 8px; cursor: pointer; font: inherit; }
   .tabs button.active { border-color: var(--accent); color: var(--accent); font-weight: 600; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px; margin-bottom: 16px; }
-  .drop { border: 2px dashed var(--line); border-radius: 10px; padding: 26px; text-align: center; cursor: pointer;
-          color: var(--muted); transition: border-color .15s; }
+  .drop { display: block; min-height: 110px; border: 2px dashed var(--line); border-radius: 10px; padding: 26px;
+          text-align: center; cursor: pointer; color: var(--muted); transition: border-color .15s; }
   .drop.over, .drop:hover { border-color: var(--accent); }
   .drop strong { color: var(--text); }
   .drop input { display: none; }
