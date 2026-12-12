@@ -3,6 +3,15 @@
 Veri sızdırma (data exfiltration) amacıyla görüntülere gizlenmiş veriyi, yalnızca **OpenCV + NumPy**
 ile matris analizi ve istatistiksel testler kullanarak tespit eden Blue Team / DFIR aracı.
 
+> **English summary.** StegoGuard is a blind steganalysis tool for JPEG/PNG images built on
+> OpenCV and NumPy only. It includes a pure-Python JPEG DCT decoder, classic statistical attacks
+> (chi-square, RS, pair-imbalance, calibration) and two machine-learning specialists (Markov and
+> calibrated features with F5 shrinkage estimates, ensemble Fisher linear discriminants) trained
+> on diverse covers (single/double compression, resizing, high quality, real camera and web photos)
+> embedded with steghide (Docker) and simulated JSteg, ±1 and F5. The report names the most likely
+> embedding method. Thresholds are chosen with 5-fold cross-validation, and detectors are always
+> compared at equal false-alarm rates.
+
 ## Kurulum
 
 ```powershell
@@ -28,10 +37,10 @@ py -m venv .venv
 
 Çıktılar `reports/` altına yazılır: JSON rapor + PNG görselleştirmeler.
 
-## Makine öğrenmesi modeli (steghide dedektörü)
+## Makine öğrenmesi modeli (ilk steghide dedektörü)
 
-Kör analiz, `models/steghide_ensemble.npz` varsa modelin kararını da gösterir
-(`--no-model` ile kapatılabilir). Modeli sıfırdan üretmek için:
+Kör analiz, ML modellerinin kararını da gösterir (`--no-model` ile kapatılabilir; güncel
+varsayılan modeller için "Uzman modeller" bölümüne bakın). İlk modeli sıfırdan üretmek için:
 
 ```powershell
 .venv\Scripts\python lab\fetch_bossbase_subset.py --n 500      # 1) 500 temiz görsel (~85 MB)
@@ -53,7 +62,7 @@ docker run --rm -v "%CD%:/work" -w /work stegoguard-steghide bash lab/embed_steg
 steghide ile eğitildi; gri tonlamalı, kalite 75 görsellerden öğrendi. Farklı kaynaklarda
 (renkli, farklı kalite) başarı düşebilir; araç bu durumda uyarı verir.
 
-## Gerçek dünya testi ve çeşitlendirilmiş model (varsayılan)
+## Gerçek dünya testi ve çeşitlendirilmiş model
 
 Wikimedia Commons'tan 100 gerçek fotoğraf (`lab/fetch_wikimedia.py`, lisanslar
 `datasets/real_world/manifest.csv`'de) ile yapılan test, ilk modelin **kaynak uyuşmazlığı**
@@ -77,8 +86,9 @@ docker run --rm -v "%CD%:/work" -w /work stegoguard-steghide bash lab/embed_steg
 | steghide tespiti, 0,20 bit/katsayı | %93 | **%98** |
 
 Yük oranı "bpnzac" (sıfır-dışı AC katsayısı başına bit) ile ölçülür; Kali'deki gerçek örnek ≈0,15.
-`models/steghide_diverse.npz` artık `blind` komutunun varsayılan modelidir;
-`models/universal_diverse.npz` dört algoritmayı birden hedefler (ort. yanlış alarm %9).
+`models/steghide_diverse.npz` bir süre `blind` komutunun varsayılan modeliydi (şimdi uzman
+modeller, aşağıya bakın); `models/universal_diverse.npz` dört algoritmayı birden hedefler
+(ort. yanlış alarm %9).
 
 ### Deney: kartezyen kalibrasyon (olumsuz sonuç)
 
@@ -90,6 +100,42 @@ alarm seviyesinde (%5)** karşılaştırıldığında steghide/±1/JSteg tespiti
 yalnızca F5 (0,20 bit/katsayı) %20 → %35 iyileşir ve çift sıkıştırma yanlış alarmı
 değişmez (kalibrasyon tek sıkıştırma varsayar). Varsayılan model bu yüzden değişmedi;
 `models/universal_cc.npz` isteğe bağlı olarak kullanılabilir.
+
+## Uzman modeller (varsayılan)
+
+Tek model bütün algoritmaları iyi yakalayamadığı için `blind` artık iki uzman modeli birlikte
+çalıştırır. Uzmanlardan biri eşiğini aşarsa sonuç "YÜKSEK ŞÜPHE" olur ve rapor olası yöntemi söyler.
+
+| Uzman | Özellikler | Eğitim | Eşik |
+|---|---|---|---|
+| `models/steghide_pm1_specialist.npz` | Markov 648 | steghide + ±1 | %78 oy |
+| `models/f5_specialist.npz` | kalibre 1368 + 8 F5 β tahmini | F5 | %76 oy |
+| JSteg | model gerekmez | – | DCT kayan ki-kare (%96–100 tespit) |
+
+Veri: önceki çeşitli görsellere ek olarak 500 yüksek kalite (q88–98) kopya ve ikinci bir
+Wikimedia seti (60 kamera orijinali + 300 web kopyası, `lab/add_real_world2.py`). Eşikler test
+setine bakılmadan, eğitim ailelerinde **5 katlı çapraz doğrulama** ile birlikte seçilir: türler
+ortalamasında yanlış alarm ≤ %5 ve hiçbir görsel türünde > %15.
+
+```powershell
+.venv\Scripts\python lab\train_specialists.py           # eğit (~2 dk) + eşik seç + karşılaştır
+.venv\Scripts\python lab\train_specialists.py --reuse   # yalnız eşikleri yeniden seç
+.venv\Scripts\python -m stegoguard blind dosya.jpg --model models\steghide_diverse.npz   # eski tek model
+```
+
+Aynı test görsellerinde, **eşit yanlış alarmda (%7)** eski tek modelle karşılaştırma:
+
+| Tespit oranı (bit/katsayı) | Eski tek model | **Uzmanlar** |
+|---|---|---|
+| F5 0,10 / 0,20 | %12 / %17 | **%28 / %79** |
+| steghide 0,10 / 0,20 | %89 / %96 | %86 / **%98** |
+| ±1 0,10 / 0,20 | %93 / %97 | %93 / **%99** |
+| steghide / ±1, 0,05 (çok küçük yük) | **%57 / %62** | %34 / %47 |
+
+Bedeli de var. İki uzman yanlış alarm bütçesini paylaştığı için çok düşük yüklerde steghide
+tespiti azalır. Kamera orijinallerinde yanlış alarm %11'den %21'e çıkar: üreticiye özel
+kuantalama tabloları eğitimde az temsil ediliyor ve daha fazla kamera fotoğrafı gerekiyor.
+Kali'deki gerçek örnek iki sistemde de doğru sınıflanır (temiz %5, enfekte %100 oy).
 
 ## Evrensellik deneyleri (deneysel)
 
@@ -140,6 +186,8 @@ dengesizlik indeksi (PII) tam olarak bunu ölçer.
 | DCT | PII gözlenen / kalibre | Katsayı LSB'lerinin rastgeleleşmesi |
 | DCT | Kalibrasyon (4 px kırp + yeniden kuantize) | Kapak istatistiğinden sapma (mod histogramı, bloklanma) |
 | Yapı | EOI/IEND sonrası bayt, COM segmenti | Dosya sonuna eklenmiş veri |
+| ML | steghide/±1 uzmanı (Markov + FLD topluluğu) | Histogramı koruyan steghide, ±1 gömme |
+| ML | F5 uzmanı (kalibre özellik + F5 β) | Matris gömmeli F5 |
 
 Eşikler (`blind.py` başı) literatürdeki tipik değerlerdir. Mutlak eşiği olmayan kalibrasyon
 metrikleri için kendi temiz görüntü korpusunuzla bir dağılım çıkarıp eşik belirleyin.
