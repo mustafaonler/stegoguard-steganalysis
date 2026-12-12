@@ -125,10 +125,47 @@ def calibrated_features(coeffs: np.ndarray, quant: np.ndarray) -> np.ndarray:
 
 N_FEATURES_CC = 2 * N_FEATURES + 2 * (11 + 5 * len(HIST_MODES))   # 1368
 
+
+def f5_beta(cc: np.ndarray) -> np.ndarray:
+    """F5'e özel: değiştirilen katsayı oranının (β) tahmini – Fridrich, Goljan & Hogea (2002).
+
+    F5 katsayıların mutlak değerini azaltır; bu yüzden 0'ların sayısı artar, ±1'lerin
+    sayısı azalır. Kalibre edilmiş histogram (h_cal) kapağın tahminidir; gözlenen (h_obs)
+    ile arasındaki kaymadan β şöyle tahmin edilir (her düşük frekans modu için):
+
+      β = [h_cal(1)·(h_obs(0) − h_cal(0)) + (h_obs(1) − h_cal(1))·(h_cal(2) − h_cal(1))]
+          / [h_cal(1)² + (h_cal(2) − h_cal(1))²]
+
+    Girdi: calibrated_features çıktısı (son 72 değer histogramlardır).
+    Çıktı (8): 5 modun β'sı, ortalaması, global sıfır oranı farkı ve global ±1 oranı farkı.
+    """
+    h = np.atleast_2d(cc)[:, 2 * N_FEATURES:]
+    obs, cal = h[:, :36], h[:, 36:]
+    betas = []
+    for m in range(len(HIST_MODES)):
+        o, c = obs[:, 11 + 5 * m:16 + 5 * m], cal[:, 11 + 5 * m:16 + 5 * m]   # değerler -2..2
+        h0o, h1o = o[:, 2], o[:, 1] + o[:, 3]
+        h0c, h1c, h2c = c[:, 2], c[:, 1] + c[:, 3], c[:, 0] + c[:, 4]
+        num = h1c * (h0o - h0c) + (h1o - h1c) * (h2c - h1c)
+        den = h1c ** 2 + (h2c - h1c) ** 2 + 1e-12
+        betas.append(num / den)
+    b = np.column_stack(betas)
+    zero_shift = obs[:, 5] - cal[:, 5]                             # global: değer 0
+    one_shift = (obs[:, 4] + obs[:, 6]) - (cal[:, 4] + cal[:, 6])   # global: değer ±1
+    out = np.column_stack([b, b.mean(axis=1), zero_shift, one_shift])
+    return out[0] if np.ndim(cc) == 1 else out
+
+
+def calibrated_beta_features(coeffs: np.ndarray, quant: np.ndarray) -> np.ndarray:
+    """cc1368 + F5 β özellikleri = 1376 (F5 uzmanı için)."""
+    cc = calibrated_features(coeffs, quant)
+    return np.concatenate([cc, f5_beta(cc)])
+
 # Özellik setleri: model dosyası hangi seti kullandığını kaydeder
 FEATURE_SETS = {
     "markov648": lambda c, q: markov_features(c),
     "cc1368": calibrated_features,
+    "ccbeta1376": calibrated_beta_features,
 }
 
 

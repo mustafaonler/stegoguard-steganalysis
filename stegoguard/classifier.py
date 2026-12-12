@@ -61,6 +61,8 @@ class EnsembleFLD:
     reg: float = 1e-3
     seed: int = 0
     feature_set: str = "markov648"   # hangi özellik setiyle eğitildi (features.FEATURE_SETS)
+    threshold: float = 0.5           # 'enfekte' kararı için oy eşiği (doğrulama setinde ayarlanır)
+    name: str = ""                   # rapordaki adı, ör. "steghide/±1 uzmanı"
     mean: np.ndarray | None = None
     std: np.ndarray | None = None
     learners: list = field(default_factory=list)   # (özellik indeksleri, FLD)
@@ -91,12 +93,13 @@ class EnsembleFLD:
         return v / len(self.learners)
 
     def predict(self, X: np.ndarray) -> np.ndarray:
-        return (self.votes(X) > 0.5).astype(int)
+        return (self.votes(X) > self.threshold).astype(int)
 
     def save(self, path: str | Path) -> None:
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         np.savez_compressed(
             path, mean=self.mean, std=self.std, feature_set=np.array(self.feature_set),
+            threshold=np.array(self.threshold), name=np.array(self.name),
             feats=np.array([f for f, _ in self.learners]),
             w=np.array([m.w for _, m in self.learners]),
             b=np.array([m.b for _, m in self.learners]))
@@ -107,6 +110,8 @@ class EnsembleFLD:
         e = cls(n_learners=len(z["b"]), subspace=z["feats"].shape[1])
         e.mean, e.std = z["mean"], z["std"]
         e.feature_set = str(z["feature_set"]) if "feature_set" in z.files else "markov648"
+        e.threshold = float(z["threshold"]) if "threshold" in z.files else 0.5
+        e.name = str(z["name"]) if "name" in z.files else Path(path).stem
         e.learners = [(f, FLD(w=w, b=float(b))) for f, w, b in zip(z["feats"], z["w"], z["b"])]
         return e
 
