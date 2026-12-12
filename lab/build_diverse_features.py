@@ -55,15 +55,31 @@ def main():
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser()
     ap.add_argument("--features", default="markov648", choices=list(FEATURE_SETS))
-    fs = ap.parse_args().features
+    ap.add_argument("--kinds", default="", help="yalnız bu türler (virgülle), ör. high_quality")
+    ap.add_argument("--suffix", default="", help="çıktı adına ek, ör. _hq")
+    ap.add_argument("--path-prefix", default="", help="yalnız bu yolla başlayan görseller")
+    ap.add_argument("--part", default="all", choices=["all", "covers", "stego"],
+                    help="covers: temiz + simülasyonlar, stego: yalnız steghide çıktıları")
+    a = ap.parse_args()
+    fs = a.features
     covers = list(csv.DictReader(open(ROOT / "datasets/diverse/covers.csv", encoding="utf-8")))
+    if a.kinds:
+        covers = [r for r in covers if r["kind"] in a.kinds.split(",")]
+    if a.path_prefix:
+        covers = [r for r in covers if r["path"].startswith(a.path_prefix)]
     meta = {r["path"]: r for r in covers}
-    res = list(csv.DictReader(open(ROOT / "datasets/diverse/steghide_results.csv", encoding="utf-8")))
-    jobs = {}
-    for line in open(ROOT / "datasets/diverse/steghide_jobs.csv", encoding="utf-8"):
-        cover, out, _ = line.strip().split(",")
-        jobs[out] = cover
-    stego_ok = [r["out"] for r in res if r["status"] == "ok"]
+    jobs, res = {}, []
+    for jf in sorted((ROOT / "datasets/diverse").glob("steghide_jobs*.csv")):     # ana + ek iş listeleri
+        for line in open(jf, encoding="utf-8"):
+            cover, out, _ = line.strip().split(",")
+            jobs[out] = cover
+    for rf in sorted((ROOT / "datasets/diverse").glob("steghide_results*.csv")):
+        res += list(csv.DictReader(open(rf, encoding="utf-8")))
+    stego_ok = [r["out"] for r in res if r["status"] == "ok" and jobs.get(r["out"]) in meta]
+    if a.part == "stego":
+        covers = []
+    if a.part == "covers":
+        stego_ok = []
     print(f"{len(covers)} temiz görsel (+9 simülasyon her biri) ve {len(stego_ok)} steghide çıktısı işleniyor...")
 
     t0 = time.time()
@@ -83,8 +99,7 @@ def main():
                 print(f"  steghide {i}/{len(stego_ok)} ({time.time() - t0:.0f} sn)", flush=True)
 
     cols = list(zip(*rows))
-    out = ROOT / ("datasets/features/diverse.npz" if fs == "markov648"
-                  else f"datasets/features/diverse_{fs}.npz")
+    out = ROOT / ("datasets/features/diverse" + ("" if fs == "markov648" else f"_{fs}") + a.suffix + ".npz")
     np.savez_compressed(out, X=np.array(X), label=np.array(cols[0]), family=np.array(cols[1]),
                         kind=np.array(cols[2]), algo=np.array(cols[3]), rate=np.array(cols[4]),
                         split=np.array(cols[5]), path=np.array(cols[6]))

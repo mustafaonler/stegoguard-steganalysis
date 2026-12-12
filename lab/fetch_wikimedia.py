@@ -82,6 +82,9 @@ def random_photos(min_width: int):
 def select(a) -> tuple[list, list]:
     """Rastgele akıştan istenen sayıda orijinal ve web kopyası seçer."""
     camera, web, seen = [], [], set()
+    for f in a.exclude:                 # daha önce seçilmiş fotoğrafları tekrar seçme
+        sel = json.loads(Path(f).read_text(encoding="utf-8"))
+        seen |= {p["pageid"] for p in sel["camera"] + sel["web"]}
     for p in random_photos(min_width=1600):
         if p["pageid"] in seen:
             continue
@@ -105,6 +108,7 @@ def main():
     ap.add_argument("--max-mb", type=float, default=6.0, help="orijinal başına üst sınır (MB)")
     ap.add_argument("--out", default=str(ROOT / "datasets/real_world"))
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--exclude", nargs="*", default=[], help="hariç tutulacak selection.json dosyaları")
     a = ap.parse_args()
 
     out = Path(a.out)
