@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StegoGuard</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --text: #1d2330; --muted: #5d6676; --line: #dfe3ea;
+    --accent: #2d5bd7; --high: #c62f2f; --high-bg: #fdecec; --low: #b86e00; --low-bg: #fff4e0;
+    --ok: #1d7a46; --ok-bg: #e7f6ed; --info: #5d6676; --info-bg: #eef0f4;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14171d; --card: #1d2129; --text: #e6e9ef; --muted: #9aa3b2; --line: #2e3440;
+      --accent: #6d93ff; --high: #ff7373; --high-bg: #3a1f22; --low: #f2b04f; --low-bg: #3a2f1c;
+      --ok: #5fd08f; --ok-bg: #1b3326; --info: #9aa3b2; --info-bg: #262b35;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+  header { padding: 18px 28px; border-bottom: 1px solid var(--line); background: var(--card); }
+  header h1 { margin: 0; font-size: 22px; }
+  header p { margin: 2px 0 0; color: var(--muted); }
+  main { max-width: 1100px; margin: 0 auto; padding: 20px; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+  .tabs button { padding: 9px 16px; border: 1px solid var(--line); background: var(--card); color: var(--text);
+                 border-radius: 8px; cursor: pointer; font: inherit; }
+  .tabs button.active { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px; margin-bottom: 16px; }
+  .drop { border: 2px dashed var(--line); border-radius: 10px; padding: 26px; text-align: center; cursor: pointer;
+          color: var(--muted); transition: border-color .15s; }
+  .drop.over, .drop:hover { border-color: var(--accent); }
+  .drop strong { color: var(--text); }
+  .drop input { display: none; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .thumbs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; justify-content: center; }
+  .thumbs img { height: 70px; border-radius: 6px; border: 1px solid var(--line); }
+  .go { margin-top: 14px; padding: 10px 22px; border: 0; border-radius: 8px; background: var(--accent); color: #fff;
+        font: inherit; font-weight: 600; cursor: pointer; }
+  .go:disabled { opacity: .5; cursor: default; }
+  .status { margin-left: 12px; color: var(--muted); }
+  .verdict { border-radius: 10px; padding: 14px 18px; margin-bottom: 14px; }
+  .verdict h3 { margin: 0 0 4px; font-size: 20px; }
+  .verdict p { margin: 2px 0; }
+  .v-high { background: var(--high-bg); color: var(--high); }
+  .v-low { background: var(--low-bg); color: var(--low); }
+  .v-ok { background: var(--ok-bg); color: var(--ok); }
+  .meta { color: var(--muted); font-size: 13px; word-break: break-all; }
+  .result-head { display: flex; gap: 16px; align-items: flex-start; }
+  .result-head img { width: 150px; border-radius: 8px; border: 1px solid var(--line); }
+  h2 { font-size: 18px; margin: 0 0 10px; }
+  h4 { margin: 18px 0 8px; }
+  .votes { display: grid; gap: 10px; }
+  .vote-row { display: grid; grid-template-columns: 170px 1fr 60px; gap: 10px; align-items: center; }
+  .bar { position: relative; height: 16px; background: var(--info-bg); border-radius: 8px; overflow: hidden; }
+  .bar span { position: absolute; inset: 0 auto 0 0; border-radius: 8px; }
+  .bar i { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--text); }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  .tag { display: inline-block; min-width: 64px; text-align: center; padding: 1px 8px; border-radius: 999px;
+         font-size: 12px; font-weight: 600; }
+  .t-high { background: var(--high-bg); color: var(--high); }
+  .t-low { background: var(--low-bg); color: var(--low); }
+  .t-clean { background: var(--ok-bg); color: var(--ok); }
+  .t-info { background: var(--info-bg); color: var(--info); }
+  .detail { color: var(--muted); font-size: 13px; }
+  .figs { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+  .figs figure { margin: 0; }
+  .figs img { width: 100%; border-radius: 6px; border: 1px solid var(--line); background: #fff; cursor: zoom-in; }
+  .figs figcaption { font-size: 12px; color: var(--muted); }
+  details { margin-top: 12px; }
+  pre { max-height: 360px; overflow: auto; background: var(--info-bg); padding: 10px; border-radius: 8px; font-size: 12px; }
+  .error { color: var(--high); }
+  .hidden { display: none; }
+  @media (max-width: 720px) { .pair { grid-template-columns: 1fr; } .vote-row { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>StegoGuard</h1>
+  <p>Görsellere gizlenmiş veriyi tespit eden steganaliz aracı (yerel çalışır; görseller bu bilgisayardan çıkmaz)</p>
+</header>
+<main>
+  <div class="tabs">
+    <button data-tab="blind" class="active">Kör analiz</button>
+    <button data-tab="baseline">Referanslı karşılaştırma</button>
+  </div>
+
+  <!-- KÖR ANALİZ: referans görüntü olmadan, bir veya daha fazla dosya -->
+  <section id="tab-blind">
+    <div class="card">
+      <label class="drop" id="drop-blind">
+        <input type="file" accept=".jpg,.jpeg,.png,.bmp" multiple>
+        <strong>Görsel(ler)i buraya sürükleyin</strong> veya tıklayıp seçin<br>
+        JPEG, PNG, BMP · birden fazla dosya seçilirse karşılaştırma tablosu da gösterilir
+        <div class="thumbs"></div>
+      </label>
+      <button class="go" id="go-blind" disabled>Analiz et</button><span class="status" id="status-blind"></span>
+    </div>
+    <div id="out-blind"></div>
+  </section>
+
+  <!-- REFERANSLI KARŞILAŞTIRMA: temiz + şüpheli -->
+  <section id="tab-baseline" class="hidden">
+    <div class="card">
+      <div class="pair">
+        <label class="drop" id="drop-clean">
+          <input type="file" accept=".jpg,.jpeg,.png,.bmp">
+          <strong>Temiz (orijinal) görsel</strong><div class="thumbs"></div>
+        </label>
+        <label class="drop" id="drop-suspect">
+          <input type="file" accept=".jpg,.jpeg,.png,.bmp">
+          <strong>Şüpheli görsel</strong><div class="thumbs"></div>
+        </label>
+      </div>
+      <button class="go" id="go-baseline" disabled>Karşılaştır</button><span class="status" id="status-baseline"></span>
+    </div>
+    <div id="out-baseline"></div>
+  </section>
+</main>
+
+<script>
+// ------------------------------------------------------------------ yardımcılar
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pct = v => v == null ? "-" : "%" + Math.round(100 * v);
+const num = v => v == null ? "-" : typeof v === "string" ? esc(v)
+  : typeof v === "number" ? (Number.isInteger(v) ? v.toLocaleString("tr-TR") : v.toFixed(4)) : esc(JSON.stringify(v));
+const LEVEL = { high: ["YÜKSEK", "t-high"], low: ["SINIRDA", "t-low"], clean: ["TEMİZ", "t-clean"], info: ["BİLGİ", "t-info"] };
+
+// Dosyayı base64'e çevir (sunucuya JSON içinde gönderilir)
+const toBase64 = file => new Promise((ok, fail) => {
+  const r = new FileReader();
+  r.onload = () => ok(r.result.split(",")[1]);
+  r.onerror = fail;
+  r.readAsDataURL(file);
+});
+
+async function post(url, body) {
+  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+
+// Sürükle-bırak alanı: seçilen dosyaları saklar ve küçük önizleme gösterir
+function dropzone(el, onChange) {
+  const input = $("input", el);
+  let files = [];
+  const set = list => {
+    files = [...list].filter(f => f.size > 0);
+    $(".thumbs", el).innerHTML = files.map(f => `<img src="${URL.createObjectURL(f)}" title="${esc(f.name)}">`).join("");
+    onChange(files);
+  };
+  input.addEventListener("change", () => set(input.files));
+  el.addEventListener("dragover", e => { e.preventDefault(); el.classList.add("over"); });
+  el.addEventListener("dragleave", () => el.classList.remove("over"));
+  el.addEventListener("drop", e => {
+    e.preventDefault(); el.classList.remove("over");
+    set(input.multiple ? e.dataTransfer.files : [...e.dataTransfer.files].slice(0, 1));
+  });
+  return () => files;
+}
+
+// Sekmeler
+document.querySelectorAll(".tabs button").forEach(b => b.addEventListener("click", () => {
+  document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("active", x === b));
+  document.querySelectorAll("main > section").forEach(s => s.classList.toggle("hidden", s.id !== "tab-" + b.dataset.tab));
+}));
+
+function figures(list) {
+  if (!list.length) return "";
+  return `<h4>Grafikler</h4><div class="figs">` + list.map(u =>
+    `<figure><a href="${esc(u)}" target="_blank"><img src="${esc(u)}" loading="lazy"></a>
+     <figcaption>${esc(u.split("/").pop())}</figcaption></figure>`).join("") + `</div>`;
+}
+
+const rawJson = r => `<details><summary>Ham JSON raporu (komut satırının ürettiğiyle aynı)</summary><pre>${esc(JSON.stringify(r, null, 2))}</pre></details>`;
+
+// ------------------------------------------------------------------ kör analiz
+const blindFiles = dropzone($("#drop-blind"), f => $("#go-blind").disabled = !f.length);
+let blindPreviews = {};
+
+$("#go-blind").addEventListener("click", async () => {
+  const files = blindFiles();
+  const btn = $("#go-blind"), st = $("#status-blind");
+  btn.disabled = true; st.textContent = `${files.length} görsel analiz ediliyor… (büyük fotoğraflar birkaç saniye sürebilir)`;
+  try {
+    blindPreviews = Object.fromEntries(files.map(f => [f.name, URL.createObjectURL(f)]));
+    const payload = { files: await Promise.all(files.map(async f => ({ name: f.name, data: await toBase64(f) }))) };
+    const t0 = performance.now();
+    const data = await post("/api/blind", payload);
+    renderBlind(data.results);
+    st.textContent = `Bitti (${((performance.now() - t0) / 1000).toFixed(1)} sn)`;
+  } catch (e) {
+    $("#out-blind").innerHTML = `<div class="card error">Hata: ${esc(e.message)}</div>`; st.textContent = "";
+  } finally { btn.disabled = false; }
+});
+
+function verdictBox(v) {
+  const cls = v.level === "YÜKSEK ŞÜPHE" ? "v-high" : v.level === "ŞÜPHELİ" ? "v-low" : "v-ok";
+  return `<div class="verdict ${cls}"><h3>${esc(v.level)}</h3><p>${esc(v.summary)}</p>
+          ${v.caveat ? `<p class="detail">${esc(v.caveat)}</p>` : ""}</div>`;
+}
+
+function votes(ml) {
+  if (!ml) return "";
+  if (ml.error) return `<h4>Makine öğrenmesi</h4><p class="error">${esc(ml.error)}</p>`;
+  const color = l => l === "high" ? "var(--high)" : l === "low" ? "var(--low)" : "var(--ok)";
+  return `<h4>Makine öğrenmesi uzmanları <span class="detail">(çubuk: "enfekte" diyen hakem oranı · dikey çizgi: eşik)</span></h4>
+    <div class="votes">` + ml.models.map(m => `
+      <div class="vote-row"><div>${esc(m.name)}</div>
+        <div class="bar"><span style="width:${100 * m.vote}%;background:${color(m.level)}"></span><i style="left:${100 * m.threshold}%"></i></div>
+        <div><b>${pct(m.vote)}</b></div></div>`).join("") +
+    `</div>` + (ml.source_mismatch?.length ? `<p class="detail">Uyarı: ${esc(ml.source_mismatch.join("; "))}</p>` : "");
+}
+
+function indicators(list) {
+  return `<h4>Tüm testler</h4><table><tr><th>Sonuç</th><th>Test</th><th>Değer</th></tr>` +
+    list.map(i => `<tr><td><span class="tag ${LEVEL[i.level][1]}">${LEVEL[i.level][0]}</span></td>
+      <td>${esc(i.test)}<div class="detail">${esc(i.detail)}</div></td><td>${num(i.value)}</td></tr>`).join("") + `</table>`;
+}
+
+function renderBlind(results) {
+  let html = "";
+  const ok = results.filter(r => r.report);
+  if (ok.length > 1) {
+    html += `<div class="card"><h2>Karşılaştırma tablosu</h2><table>
+      <tr><th>Dosya</th><th>Sonuç</th><th>ML oyları</th><th>Olası yöntem</th><th>Tahmini kalite</th></tr>` +
+      ok.map(r => `<tr><td>${esc(r.name)}</td><td>${esc(r.report.verdict.level)}</td>
+        <td>${(r.report.ml?.models || []).map(m => `${esc(m.name)}: ${pct(m.vote)}`).join("<br>") || "-"}</td>
+        <td>${esc((r.report.verdict.suspects || []).join(", ") || "-")}</td>
+        <td>${num(r.report.dct?.estimated_quality)}</td></tr>`).join("") + `</table></div>`;
+  }
+  for (const r of results) {
+    if (r.error) { html += `<div class="card"><h2>${esc(r.name)}</h2><p class="error">Analiz edilemedi: ${esc(r.error)}</p></div>`; continue; }
+    const rep = r.report, f = rep.file, d = rep.dct || {};
+    html += `<div class="card">
+      <div class="result-head">
+        ${blindPreviews[r.name] ? `<img src="${blindPreviews[r.name]}">` : ""}
+        <div style="flex:1"><h2>${esc(r.name)}</h2>
+          <div class="meta">${esc(f.format.toUpperCase())} · ${num(f.size_bytes)} bayt · ${esc(rep.shape.join(" × "))}
+          ${d.estimated_quality != null ? ` · tahmini JPEG kalitesi ${d.estimated_quality}` : ""}<br>SHA-256: ${esc(f.sha256)}</div>
+          ${d.error ? `<p class="error">DCT analizi yapılamadı: ${esc(d.error)}</p>` : ""}
+        </div></div>
+      ${verdictBox(rep.verdict)}
+      ${votes(rep.ml)}
+      ${indicators(rep.indicators)}
+      ${figures(r.figures)}
+      ${rawJson(rep)}
+    </div>`;
+  }
+  $("#out-blind").innerHTML = html;
+}
+
+// ------------------------------------------------------------------ referanslı karşılaştırma
+let pairFiles = { clean: [], suspect: [] };
+const refresh = () => $("#go-baseline").disabled = !(pairFiles.clean.length && pairFiles.suspect.length);
+dropzone($("#drop-clean"), f => { pairFiles.clean = f; refresh(); });
+dropzone($("#drop-suspect"), f => { pairFiles.suspect = f; refresh(); });
+
+$("#go-baseline").addEventListener("click", async () => {
+  const btn = $("#go-baseline"), st = $("#status-baseline");
+  btn.disabled = true; st.textContent = "Karşılaştırılıyor…";
+  try {
+    const pack = async f => ({ name: f.name, data: await toBase64(f) });
+    const data = await post("/api/baseline", { clean: await pack(pairFiles.clean[0]), suspect: await pack(pairFiles.suspect[0]) });
+    renderBaseline(data);
+    st.textContent = "Bitti";
+  } catch (e) {
+    $("#out-baseline").innerHTML = `<div class="card error">Hata: ${esc(e.message)}</div>`; st.textContent = "";
+  } finally { refresh(); }
+});
+
+function renderBaseline({ report: r, figures: figs }) {
+  const p = r.pixel || {}, d = r.dct, js = r.jpeg_structure;
+  let html = `<div class="card"><h2>Referanslı karşılaştırma</h2>
+    <table>
+      <tr><th></th><th>Temiz</th><th>Şüpheli</th></tr>
+      <tr><td>Dosya</td><td>${esc(r.clean.path)}</td><td>${esc(r.suspect.path)}</td></tr>
+      <tr><td>Boyut</td><td>${num(r.clean.size_bytes)} B</td><td>${num(r.suspect.size_bytes)} B (${r.size_delta_bytes >= 0 ? "+" : ""}${r.size_delta_bytes})</td></tr>
+      <tr><td>MD5</td><td class="meta">${esc(r.clean.md5)}</td><td class="meta">${esc(r.suspect.md5)}</td></tr>
+    </table>
+    <div class="verdict ${r.hash_identical ? "v-ok" : "v-low"}" style="margin-top:12px">
+      <h3>${r.hash_identical ? "Dosyalar birebir aynı" : "Dosyalar farklı"}</h3></div>
+    <h4>Piksel uzayı</h4>`;
+  if (p.error) html += `<p class="error">${esc(p.error)}</p>`;
+  else html += `<table>
+      <tr><td>Değişen piksel</td><td>${num(p.changed_pixels)} / ${num(p.total_pixels)} (${(100 * p.changed_pixel_ratio).toFixed(2)}%)</td></tr>
+      <tr><td>LSB'si çevrilen değer</td><td>${num(p.lsb_flipped_values)} (yalnız LSB değişen: ${num(p.lsb_only_changes)})</td></tr>
+      <tr><td>LSB ötesi değişim</td><td>${num(p.changes_beyond_lsb)} · maks |fark| = ${p.max_abs_diff}</td></tr>
+    </table><p><b>Yorum:</b> ${esc(p.interpretation)}</p>`;
+  if (js) html += `<h4>JPEG yapısı</h4><p class="meta">Temiz: ${esc(js.clean.join(" "))}<br>Şüpheli: ${esc(js.suspect.join(" "))}<br>
+      Dosya sonu (EOI) sonrası bayt: ${js.trailing_bytes}</p>`;
+  if (d) {
+    html += `<h4>DCT katsayı uzayı</h4>`;
+    if (d.error) html += `<p class="error">${esc(d.error)}</p>`;
+    else {
+      if (d.warning) html += `<p class="detail">${esc(d.warning)}</p>`;
+      html += `<table><tr><th>Kanal</th><th>Değişen katsayı</th><th>Etkilenen blok</th><th>DC</th><th>Değişim (Δ)</th><th>Histogram L1 farkı</th></tr>` +
+        Object.entries(d.components).map(([n, c]) => `<tr><td>${esc(n)}</td><td>${num(c.changed)} / ${num(c.coefficients)}</td>
+          <td>${num(c.blocks_with_changes)}</td><td>${num(c.changed_dc)}</td><td>${num(c.delta_histogram)}</td><td>${num(c.histogram_l1_change)}</td></tr>`).join("") +
+        `</table><p><b>Yorum:</b> ${esc(d.interpretation)}</p>`;
+    }
+  }
+  html += figures(figs) + rawJson(r) + `</div>`;
+  $("#out-baseline").innerHTML = html;
+}
+</script>
+</body>
+</html>

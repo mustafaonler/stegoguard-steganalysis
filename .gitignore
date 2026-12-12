@@ -12,6 +12,9 @@ reports/
 # Kişisel test örnekleri (gizli veri dosyası ve üçüncü taraf görseller)
 veriler/
 
+# Yerel araç ayarları
+.claude/
+
 # Sistem dosyaları
 .DS_Store
 Thumbs.db

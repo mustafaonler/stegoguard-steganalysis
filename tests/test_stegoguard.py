@@ -241,5 +241,21 @@ class TestBlindSpecialists(unittest.TestCase):
         self.assertEqual(v["suspects"], ["F5 (matris gömme)", "JSteg tipi sıralı LSB değiştirme"])
 
 
+class TestWebApi(unittest.TestCase):
+    def test_blind_endpoint_reports_and_isolates_bad_files(self):
+        import base64
+        from stegoguard import web
+        ok, buf = cv2.imencode(".jpg", natural_like(128, 128), [cv2.IMWRITE_JPEG_QUALITY, 80])
+        with tempfile.TemporaryDirectory() as d:
+            web.RESULTS = Path(d)                                    # grafikler geçici klasöre
+            res = web.analyze_blind({"files": [
+                {"name": "iyi.jpg", "data": base64.b64encode(buf.tobytes()).decode()},
+                {"name": "../bozuk.jpg", "data": base64.b64encode(b"degil").decode()}]})["results"]
+            self.assertEqual(res[0]["report"]["file"]["path"], "iyi.jpg")
+            self.assertTrue(all(u.startswith("/results/") and u.endswith(".png") for u in res[0]["figures"]))
+            self.assertEqual(res[1]["name"], "bozuk.jpg")              # yol bilgisi atılır
+            self.assertIn("error", res[1])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -3,6 +3,7 @@
 Örnekler:
   python -m stegoguard baseline "images(sifresiz).jpeg" images.jpeg
   python -m stegoguard blind images.jpeg "images(sifresiz).jpeg"
+  python -m stegoguard web            # tarayıcı arayüzü: http://127.0.0.1:8000
 """
 from __future__ import annotations
 
@@ -32,8 +33,15 @@ def main(argv=None) -> int:
                    help="eğitilmiş model dosyaları (.npz); varsayılan: steghide/±1 ve F5 uzmanları")
     k.add_argument("--no-model", action="store_true", help="ML modelini kullanma")
 
+    w = sub.add_parser("web", help="Tarayıcı arayüzünü başlat (yalnızca bu bilgisayardan erişilir)")
+    w.add_argument("--port", type=int, default=8000)
+    w.add_argument("--no-browser", action="store_true", help="tarayıcıyı otomatik açma")
+
     a = ap.parse_args(argv)
-    if a.cmd == "baseline":
+    if a.cmd == "web":
+        from .web import serve
+        serve(a.port, open_browser=not a.no_browser)
+    elif a.cmd == "baseline":
         r = run_baseline(a.clean, a.suspect, a.out)
         print_baseline(r)
         print(f"\n Rapor ve görseller: {Path(a.out).resolve()}")

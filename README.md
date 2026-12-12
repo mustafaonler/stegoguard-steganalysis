@@ -28,6 +28,9 @@ py -m venv .venv
 # Modül 2 – Kör analiz (birden fazla dosya -> karşılaştırma tablosu)
 .venv\Scripts\python -m stegoguard blind images.jpeg "images(sifresiz).jpeg"
 
+# Web arayüzü (sürükle-bırak; yalnızca bu bilgisayardan erişilir, ek kurulum gerekmez)
+.venv\Scripts\python -m stegoguard web        # → http://127.0.0.1:8000
+
 # Testler
 .venv\Scripts\python -m unittest discover -s tests -v
 
