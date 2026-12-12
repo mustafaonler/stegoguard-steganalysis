@@ -17,9 +17,9 @@ DCT uzayı (JPEG – steghide, JSteg, OutGuess, F5 vb. burada çalışır):
   • Çift dengesizlik indeksi (PII)          – katsayı LSB'lerinin "%50'ye çekilmesi"
   • Kalibrasyon (Fridrich)                   – 4 piksel kırpıp yeniden kuantize ederek
                                                kapak (cover) istatistiğini tahmin etme
-Makine öğrenmesi (JPEG):
-  • Markov özellikleri + FLD topluluğu       – histogramı koruyan steghide'ı yakalar
-                                               (model: models/steghide_ensemble.npz)
+Makine öğrenmesi (JPEG) – iki uzman model, her biri kendi eşiğiyle:
+  • steghide/±1 uzmanı (Markov 648 + FLD)    – histogramı koruyan steghide ve ±1 gömme
+  • F5 uzmanı (kalibre özellik + F5 β)       – matris gömmeli F5
 Yapısal:
   • EOI/IEND sonrası eklenmiş veri, meta veri segmentleri
 """
@@ -41,12 +41,14 @@ PII_RATIO_HIGH = 0.5     # gözlenen PII, kalibre edilmiş PII'nin yarısından 
 SLIDING_MIN_PCT = 3.0    # kayan eğride en az %3'lük "çiftler eşit" bölgesi
 SEQ_MEAN_P, SEQ_LAST_P = 0.5, 0.3   # sıralı bölge kuralı (JSteg simülasyonuyla ayarlandı:
                                     # %99 tespit, 150 temiz görselde 0 yanlış alarm)
-ML_HIGH, ML_LOW = 0.5, 0.4   # model oyu: ≥%50 enfekte, %40–50 sınırda
+ML_LOW_MARGIN = 0.10         # model oyu: > eşik → enfekte, eşiğin 10 puan altına kadar → sınırda
 
-# Varsayılan model: çeşitlendirilmiş temiz görsellerle (tek/çift sıkıştırma, küçültme, kamera,
-# web, WhatsApp benzeri; kalite 70–95; gri ve renkli) eğitilmiş steghide dedektörü.
-MODEL_PATH = Path(__file__).resolve().parents[1] / "models" / "steghide_diverse.npz"
-TRAIN_QUALITY_RANGE = (70, 95)   # eğitim görsellerinin JPEG kalite aralığı (BOSSbase varyantları)
+# Varsayılan modeller: çeşitlendirilmiş temiz görsellerle (tek/çift sıkıştırma, küçültme, yüksek
+# kalite, kamera, web, WhatsApp benzeri) eğitilmiş iki uzman. Eşikleri model dosyasında saklıdır
+# (5 katlı çapraz doğrulamayla birlikte seçildi: ortalama yanlış alarm ≤ %5, hiçbir türde > %15).
+MODELS_DIR = Path(__file__).resolve().parents[1] / "models"
+MODEL_PATHS = [MODELS_DIR / "steghide_pm1_specialist.npz", MODELS_DIR / "f5_specialist.npz"]
+TRAIN_QUALITY_RANGE = (70, 98)   # eğitim görsellerinin JPEG kalite aralığı (+ yüksek kalite kopyalar)
 _models: dict = {}           # birden çok dosya analiz edilirken model bir kez yüklenir
 
 
@@ -257,33 +259,49 @@ def estimate_quality(q: np.ndarray) -> int | None:
 
 
 # --------------------------------------------------------------------------- ML
-def ml_tests(jd: JpegData, model_path: Path | None) -> tuple[dict, list]:
-    """Eğitilmiş modelin kararı: 101 FLD hakeminin kaçı 'enfekte' diyor?"""
-    if model_path is None or not Path(model_path).exists():
-        return {"error": "Model bulunamadı – önce: python lab/train_eval.py"}, []
-    key = str(model_path)
-    if key not in _models:
-        _models[key] = EnsembleFLD.load(model_path)
-    model = _models[key]
+def ml_tests(jd: JpegData, model_paths: list | None) -> tuple[dict, list]:
+    """Her uzman modelin kararı: 101 FLD hakeminin kaçı 'enfekte' diyor, bu oran eşiği aşıyor mu?"""
+    paths = [Path(m) for m in (model_paths or [])]
+    missing = [str(m) for m in paths if not m.exists()]
+    if not paths or missing:
+        return {"error": "Model bulunamadı: " + (", ".join(missing) or "-") +
+                         " – önce: python lab/train_specialists.py"}, []
     y = jd.components[0]
-    vote = float(model.votes(FEATURE_SETS[model.feature_set](y.coeffs, y.quant))[0])
-
-    # Kaynak uyuşmazlığı: görsel, modelin eğitildiği görsellere ne kadar benziyor?
-    quality = estimate_quality(jd.components[0].quant)
-    mismatch = []
+    feats: dict = {}                     # aynı özellik seti birden çok modelde bir kez hesaplanır
+    quality = estimate_quality(y.quant)
     lo, hi = TRAIN_QUALITY_RANGE
-    if quality is not None and not lo - 5 <= quality <= hi + 3:
-        mismatch.append(f"JPEG kalitesi {quality} (eğitim aralığı: {lo}–{hi})")
+    mismatch = [f"JPEG kalitesi {quality} (eğitim aralığı: {lo}–{hi})"] \
+        if quality is not None and not lo - 5 <= quality <= hi else []
+    results, ind = [], []
+    for path in paths:
+        key = str(path)
+        if key not in _models:
+            _models[key] = EnsembleFLD.load(path)
+        model = _models[key]
+        if model.feature_set not in feats:
+            feats[model.feature_set] = FEATURE_SETS[model.feature_set](y.coeffs, y.quant)
+        vote = float(model.votes(feats[model.feature_set])[0])
+        t = model.threshold
+        level = "high" if vote > t else "low" if vote > t - ML_LOW_MARGIN else "clean"
+        results.append({"name": model.name, "path": key, "vote": vote, "threshold": t, "level": level})
+        detail = (f"'Enfekte' oy oranı %{100 * vote:.0f} (101 hakem; eşik %{100 * t:.0f}, "
+                  f"%{100 * (t - ML_LOW_MARGIN):.0f}–{100 * t:.0f} sınırda). Model: {path.name}")
+        if level == "high":
+            detail += f". Olası yöntem: {_suspect(model.name)}"
+        if mismatch:
+            detail += ". Uyarı – kaynak uyuşmazlığı: " + "; ".join(mismatch)
+        ind.append(_indicator(f"ML: {model.name}", "ml", level, f"%{100 * vote:.0f} oy", detail))
+    return {"models": results, "estimated_quality": quality, "source_mismatch": mismatch}, ind
 
-    level = "high" if vote >= ML_HIGH else "low" if vote >= ML_LOW else "clean"
-    detail = (f"'Enfekte' oy oranı %{100 * vote:.0f} (101 hakem; ≥%50 enfekte, %40–50 sınırda). "
-              f"Model: {Path(model_path).name}; çok düşük yük oranlarında (≈0.05 bit/katsayı) "
-              "gömmelerin yaklaşık üçte birini kaçırır")
-    if mismatch:
-        detail += ". Uyarı – kaynak uyuşmazlığı: " + "; ".join(mismatch)
-    res = {"vote": vote, "model": key, "estimated_quality": quality, "source_mismatch": mismatch}
-    return res, [_indicator("ML modeli (Markov + FLD topluluğu)", "ml", level,
-                            f"%{100 * vote:.0f} oy", detail)]
+
+def _suspect(model_name: str) -> str:
+    """Model adından şüpheli gömme ailesi (rapor için)."""
+    n = model_name.lower()
+    if "f5" in n:
+        return "F5 (matris gömme)"
+    if "steghide" in n:
+        return "steghide / ±1 tipi gömme"
+    return "eğitimdeki gömme yöntemlerinden biri"
 
 
 # --------------------------------------------------------------------------- yapısal
@@ -311,7 +329,10 @@ def structural_tests(fmt: str, data: bytes, jd: JpegData | None) -> tuple[dict, 
 
 
 # --------------------------------------------------------------------------- ana akış
-def run_blind(path: str, out_dir: str, model_path: Path | None = MODEL_PATH) -> dict:
+def run_blind(path: str, out_dir: str, model_paths: list | None = None) -> dict:
+    """model_paths: None → varsayılan uzmanlar; [] → ML kullanma."""
+    if model_paths is None:
+        model_paths = MODEL_PATHS
     out = Path(out_dir)
     data = io_utils.read_bytes(path)
     info = io_utils.file_info(path, data)
@@ -331,8 +352,9 @@ def run_blind(path: str, out_dir: str, model_path: Path | None = MODEL_PATH) -> 
     if jd is not None:
         report["dct"], ind = dct_tests(jd, out)
         indicators += ind
-        report["ml"], ind = ml_tests(jd, model_path)
-        indicators += ind
+        if model_paths:
+            report["ml"], ind = ml_tests(jd, model_paths)
+            indicators += ind
     report["structure"], ind = structural_tests(fmt, data, jd)
     indicators += ind
 
@@ -345,8 +367,14 @@ def run_blind(path: str, out_dir: str, model_path: Path | None = MODEL_PATH) -> 
 def _verdict(indicators: list, fmt: str) -> dict:
     high = [i["test"] for i in indicators if i["level"] == "high"]
     low = [i["test"] for i in indicators if i["level"] == "low"]
+    suspects = [_suspect(i["test"]) for i in indicators if i["domain"] == "ml" and i["level"] == "high"]
+    if any(i["level"] == "high" and "kayan ki-kare" in i["test"].lower() and i["domain"] == "dct"
+           for i in indicators):
+        suspects.append("JSteg tipi sıralı LSB değiştirme")
     if high:
         level, text = "YÜKSEK ŞÜPHE", "Gizli veri izine dair güçlü istatistiksel kanıt var."
+        if suspects:
+            text += " Olası yöntem: " + ", ".join(suspects) + "."
     elif low:
         level, text = "ŞÜPHELİ", "Zayıf göstergeler var; ek inceleme önerilir."
     else:
@@ -354,9 +382,10 @@ def _verdict(indicators: list, fmt: str) -> dict:
     caveat = None
     if fmt == "jpeg" and not high:
         caveat = ("Not: 'İz yok' sonucu 'kesin temiz' anlamına gelmez. Histogram testleri "
-                  "steghide'a karşı zayıftır; ML modeli de çok düşük yük oranlarını ve "
-                  "eğitimde görmediği gömme araçlarını kaçırabilir.")
-    return {"level": level, "summary": text, "high": high, "low": low, "caveat": caveat}
+                  "steghide'a karşı zayıftır; ML uzmanları da çok düşük yük oranlarını "
+                  "(≈0.05 bit/katsayı) ve eğitimde görmediği gömme araçlarını kaçırabilir.")
+    return {"level": level, "summary": text, "high": high, "low": low, "suspects": suspects,
+            "caveat": caveat}
 
 
 _LEVEL_TAG = {"high": "[!!]", "low": "[! ]", "clean": "[ok]", "info": "[ i]"}

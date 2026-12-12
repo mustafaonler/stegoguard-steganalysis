@@ -16,7 +16,7 @@ from stegoguard.baseline import dct_diff, pixel_diff  # noqa: E402
 from stegoguard.blind import calibration, dct_tests, pixel_tests  # noqa: E402
 from stegoguard.classifier import EnsembleFLD, evaluate  # noqa: E402
 from stegoguard.features import (N_FEATURES, N_FEATURES_CC, calibrate,  # noqa: E402
-                                 calibrated_features, markov_features)
+                                 calibrated_features, f5_beta, markov_features)
 from stegoguard.jpeg_parser import coeffs_to_spatial, parse_jpeg  # noqa: E402
 
 
@@ -150,13 +150,26 @@ class TestFeaturesAndClassifier(unittest.TestCase):
         self.assertEqual(cal.shape[2:], (8, 8))
         self.assertLess(abs((cal == 0).mean() - (y.coeffs == 0).mean()), 0.05)
 
+    def test_f5_beta_tracks_embedding_rate(self):
+        from simulators import f5
+        ok, buf = cv2.imencode(".jpg", natural_like(256, 256)[..., 0], [cv2.IMWRITE_JPEG_QUALITY, 75])
+        y = parse_jpeg(buf.tobytes()).components[0]
+        nz = int((y.coeffs.reshape(-1, 64)[:, 1:] != 0).sum())
+        betas = []
+        for rate in (0, 0.1, 0.3):
+            c = f5(y.coeffs, int(rate * nz / 8), np.random.default_rng(3)) if rate else y.coeffs
+            betas.append(f5_beta(calibrated_features(c, y.quant))[5])
+        self.assertLess(betas[0], betas[1])
+        self.assertLess(betas[1], betas[2])
+
     def test_model_remembers_feature_set(self):
         rng = np.random.default_rng(1)
         X, y = rng.normal(size=(60, 12)), np.repeat([0, 1], 30)
-        e = EnsembleFLD(n_learners=5, subspace=6, feature_set="cc1368").fit(X, y)
+        e = EnsembleFLD(n_learners=5, subspace=6, feature_set="cc1368", threshold=0.7, name="uzman").fit(X, y)
         with tempfile.TemporaryDirectory() as d:
             e.save(Path(d) / "m.npz")
-            self.assertEqual(EnsembleFLD.load(Path(d) / "m.npz").feature_set, "cc1368")
+            back = EnsembleFLD.load(Path(d) / "m.npz")
+            self.assertEqual((back.feature_set, back.threshold, back.name), ("cc1368", 0.7, "uzman"))
 
     def test_ensemble_learns_and_roundtrips(self):
         rng = np.random.default_rng(0)
@@ -203,6 +216,29 @@ class TestSimulators(unittest.TestCase):
         finally:
             self.jd.components[0].coeffs = self.c
         self.assertAlmostEqual(res["sequential_payload_estimate_pct"], 40, delta=10)
+
+
+class TestBlindSpecialists(unittest.TestCase):
+    def test_default_specialists_run_with_own_thresholds(self):
+        from stegoguard.blind import MODEL_PATHS, run_blind
+        ok, buf = cv2.imencode(".jpg", natural_like(256, 256), [cv2.IMWRITE_JPEG_QUALITY, 80])
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "x.jpg"
+            p.write_bytes(buf.tobytes())
+            r = run_blind(str(p), d)
+            models = r["ml"]["models"]
+            self.assertEqual(len(models), len(MODEL_PATHS))
+            for m, path in zip(models, MODEL_PATHS):
+                self.assertEqual(m["threshold"], EnsembleFLD.load(path).threshold)
+                self.assertIn(m["level"], ("high", "low", "clean"))
+            self.assertNotIn("ml", run_blind(str(p), d, []))          # [] → ML kapalı
+
+    def test_verdict_names_suspected_method(self):
+        from stegoguard.blind import _indicator, _verdict
+        v = _verdict([_indicator("ML: F5 uzmanı", "ml", "high", "%90 oy", ""),
+                      _indicator("DCT kayan ki-kare", "dct", "high", 40, "")], "jpeg")
+        self.assertEqual(v["level"], "YÜKSEK ŞÜPHE")
+        self.assertEqual(v["suspects"], ["F5 (matris gömme)", "JSteg tipi sıralı LSB değiştirme"])
 
 
 if __name__ == "__main__":
